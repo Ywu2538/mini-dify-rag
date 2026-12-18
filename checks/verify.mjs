@@ -77,6 +77,13 @@ const MODULES = {
 
   'backend-design': {
     1: async () => {
+      const arch = readText('docs/backend-arch.md');
+      for (const kw of ['Middleware', 'Services', 'RAG', 'Repository']) {
+        assert.ok(arch.includes(kw), `docs/backend-arch.md 缺少四层架构关键定义：${kw}`);
+      }
+      assert.match(arch, /429/, 'docs/backend-arch.md 需定义超限流返回 HTTP 429');
+    },
+    2: async () => {
       const api = readText('docs/openapi.yaml');
       assert.match(api, /openapi:\s*3\./, 'docs/openapi.yaml 需声明 OpenAPI 3.x');
       for (const p of ['/api/kb:', '/api/kb/{id}/documents:', '/api/kb/{id}/retrieve:', '/api/kb/{id}/chat:']) {
@@ -84,16 +91,18 @@ const MODULES = {
       }
       assert.ok(!/\/api\/kb\/\{userId\}/i.test(api), '禁止在路径中透传 userId 参数');
     },
-    2: async () => {
+    3: async () => {
       const sse = readText('docs/sse-protocol.md');
       for (const kw of ['text/event-stream', 'citations', 'delta', 'done', 'charStart', 'charEnd']) {
         assert.ok(sse.includes(kw), `docs/sse-protocol.md 缺少协议要素：${kw}`);
       }
     },
-    3: async () => {
+    4: async () => {
       const api = readText('docs/openapi.yaml');
+      const arch = readText('docs/backend-arch.md');
       assert.match(api, /securitySchemes:/, 'docs/openapi.yaml 需声明鉴权 securitySchemes');
       assert.match(api, /403|404/, 'docs/openapi.yaml 需声明跨租户 403/404 响应');
+      assert.match(arch, /req\.userId|user_id/i, 'docs/backend-arch.md 需明确由服务端认证中间件注入 user_id');
     },
   },
 
@@ -410,7 +419,7 @@ async function runModule(moduleId, stepArg) {
     console.error(`未知模块 ID: "${moduleId}"。支持：${Object.keys(MODULES).join(', ')}`);
     process.exit(1);
   }
-  const stepsToRun = stepArg ? [Number(stepArg)] : [1, 2, 3];
+  const stepsToRun = stepArg ? [Number(stepArg)] : Object.keys(mod).map(Number).sort((a, b) => a - b);
   for (const s of stepsToRun) {
     if (!mod[s]) {
       console.error(`模块 ${moduleId} 不存在 step ${s}`);
@@ -433,8 +442,12 @@ async function main() {
     return;
   }
   if (args.includes('--all')) {
-    for (const id of Object.keys(MODULES)) await runModule(id, null);
-    console.log(`\n🎉 ALL ${Object.keys(MODULES).length} MODULES (33 STEPS) PASSED!`);
+    let totalSteps = 0;
+    for (const id of Object.keys(MODULES)) {
+      await runModule(id, null);
+      totalSteps += Object.keys(MODULES[id]).length;
+    }
+    console.log(`\n🎉 ALL ${Object.keys(MODULES).length} MODULES (${totalSteps} STEPS) PASSED!`);
     return;
   }
   const moduleId = args.find((a) => !a.startsWith('--'));
