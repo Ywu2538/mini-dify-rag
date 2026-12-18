@@ -2,7 +2,7 @@ schemaVersion: 1
 course:
   slug: mini-dify-rag-fullstack
   title: 迷你版 Dify / RAGFlow：企业级 AI 知识库问答系统
-  repo: https://github.com/SuperUnknown-Projects/mini-dify-rag
+  repo: https://github.com/Ywu2538/mini-dify-rag
   mirrors:
     gitee: https://gitee.com/superunknown-projects/mini-dify-rag
   reviewGateMode: strict

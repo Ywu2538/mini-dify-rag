@@ -1,7 +1,7 @@
 # Mini-Dify / RAGFlow — SuperUnknown 项目实战独立模板仓
 
 > 本仓库为独立实战项目模板仓（与 `SuperUnknown` / `SuperUnknownCourses` / `FoundMyJob` 代码仓库完全解耦）。
-> - GitHub 主仓：`https://github.com/SuperUnknown-Projects/mini-dify-rag`
+> - GitHub 主仓：`https://github.com/Ywu2538/mini-dify-rag`
 > - Gitee 镜像（预留）：`https://gitee.com/superunknown-projects/mini-dify-rag`
 
 ## 快速开始（按模块渐进实战）
