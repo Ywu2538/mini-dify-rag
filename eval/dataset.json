@@ -1,0 +1,34 @@
+{
+  "corpus": [
+    { "id": "doc-rrf", "name": "rag-architecture.md", "content": "RRF 倒数排名融合公式 score = 1/(60 + rank_vec) + 1/(60 + rank_kw)，常数 k=60 稳定融合 pgvector 语义向量与全文关键词召回，大幅提升专有名词与错误码命中率。" },
+    { "id": "doc-chunk", "name": "chunking-spec.md", "content": "滑窗文档分块默认按 400 字窗口与 60 字重叠切分，并记录每块精确的 char_start 与 char_end 字符偏移量，保证前端引用高亮不偏位。" },
+    { "id": "doc-tenant", "name": "security-spec.md", "content": "多租户隔离强制通过服务端认证会话注入 user_id，所有检索 SQL 带 (user_id, kb_id) 复合索引过滤，跨租户 IDOR 越权访问一律返回 403 或 404。" },
+    { "id": "doc-db", "name": "db-indexes.md", "content": "PostgreSQL 17 结合 pgvector 扩展，建立 HNSW vector_cosine_ops 向量索引与 GENERATED ALWAYS AS to_tsvector simple STORED 的 GIN 全文索引，文档按 content_sha256 幂等去重。" },
+    { "id": "doc-sse", "name": "sse-protocol.md", "content": "流式问答接口使用 text/event-stream，严格按 citations -> delta -> done 顺序发帧，前端使用 TextDecoder stream:true 缓冲切帧防中文乱码，用户停止触发 AbortController 止损。" },
+    { "id": "doc-err", "name": "runbook-errors.md", "content": "排查错误码 PG-23514 表示数据库 CHECK 约束冲突，排查错误码 ERR-SSE-502 表示上游网关流式中断需展示重试按钮，排查错误码 ERR-UPLOAD-413 表示文档超过 10MB 体积上限。" },
+    { "id": "doc-deploy", "name": "deploy-runbook.md", "content": "生产镜像使用 Docker 多阶段构建（builder 与 runtime），以非 root 的 USER node 启动，并由 HEALTHCHECK 探测 /api/health 执行 SELECT 1，失败返回 503，异常可按镜像 Tag 一分钟回滚。" },
+    { "id": "doc-eval", "name": "eval-guide.md", "content": "离线评测基准包含 20 道覆盖错误码、专有名词与负样本的测试题，CI 质量门禁要求 Recall@5 >= 0.85 且无答案负样本 RRF < 0.015 触发诚实拒答。" }
+  ],
+  "cases": [
+    { "id": "q01", "query": "RRF 融合公式里的常数 k 是多少？", "expectedDoc": "rag-architecture.md", "shouldAbstain": false },
+    { "id": "q02", "query": "pgvector 和全文检索如何融合排序？", "expectedDoc": "rag-architecture.md", "shouldAbstain": false },
+    { "id": "q03", "query": "文档滑窗分块的默认窗口和重叠字数是多少？", "expectedDoc": "chunking-spec.md", "shouldAbstain": false },
+    { "id": "q04", "query": "前端引用高亮为什么需要 char_start 和 char_end？", "expectedDoc": "chunking-spec.md", "shouldAbstain": false },
+    { "id": "q05", "query": "多租户如何防止跨租户 IDOR 越权？", "expectedDoc": "security-spec.md", "shouldAbstain": false },
+    { "id": "q06", "query": "跨租户访问知识库会返回什么状态码？", "expectedDoc": "security-spec.md", "shouldAbstain": false },
+    { "id": "q07", "query": "向量索引为什么选 HNSW vector_cosine_ops？", "expectedDoc": "db-indexes.md", "shouldAbstain": false },
+    { "id": "q08", "query": "重复上传文档如何通过 content_sha256 去重？", "expectedDoc": "db-indexes.md", "shouldAbstain": false },
+    { "id": "q09", "query": "SSE 事件帧的严格发送顺序是什么？", "expectedDoc": "sse-protocol.md", "shouldAbstain": false },
+    { "id": "q10", "query": "为什么流式解码中文必须加 TextDecoder stream:true？", "expectedDoc": "sse-protocol.md", "shouldAbstain": false },
+    { "id": "q11", "query": "错误码 PG-23514 是什么原因？", "expectedDoc": "runbook-errors.md", "shouldAbstain": false },
+    { "id": "q12", "query": "遇到错误码 ERR-SSE-502 怎么处理？", "expectedDoc": "runbook-errors.md", "shouldAbstain": false },
+    { "id": "q13", "query": "ERR-UPLOAD-413 错误代表什么限制？", "expectedDoc": "runbook-errors.md", "shouldAbstain": false },
+    { "id": "q14", "query": "生产 Dockerfile 为什么要切换非 root USER node？", "expectedDoc": "deploy-runbook.md", "shouldAbstain": false },
+    { "id": "q15", "query": "/api/health 探测失败时返回什么 HTTP 状态码？", "expectedDoc": "deploy-runbook.md", "shouldAbstain": false },
+    { "id": "q16", "query": "CI 质量门禁对 Recall@5 的最低要求是多少？", "expectedDoc": "eval-guide.md", "shouldAbstain": false },
+    { "id": "q17", "query": "今天杭州西湖天气和气温怎么样？", "expectedDoc": null, "shouldAbstain": true },
+    { "id": "q18", "query": "推荐几家附近好吃的麻辣火锅店", "expectedDoc": null, "shouldAbstain": true },
+    { "id": "q19", "query": "明天美股纳斯达克开盘走势预测", "expectedDoc": null, "shouldAbstain": true },
+    { "id": "q20", "query": "法式可颂面包烘烤温度和黄油折叠步骤", "expectedDoc": null, "shouldAbstain": true }
+  ]
+}

@@ -1,0 +1,48 @@
+schemaVersion: 1
+course:
+  slug: mini-dify-rag-fullstack
+  title: 迷你版 Dify / RAGFlow：企业级 AI 知识库问答系统
+  repo: https://github.com/SuperUnknown-Projects/mini-dify-rag
+  mirrors:
+    gitee: https://gitee.com/superunknown-projects/mini-dify-rag
+  reviewGateMode: strict
+  estimatedHours: 24
+  skills:
+    - 系统设计
+    - PostgreSQL
+    - pgvector
+    - RAG
+    - SSE 流式输出
+    - Docker
+    - GitHub Actions
+
+stacks:
+  backend:
+    - { id: typescript, status: ready, branchPrefix: be-ts }
+    - { id: java, status: planned, branchPrefix: be-java }
+    - { id: python, status: planned, branchPrefix: be-py }
+    - { id: go, status: planned, branchPrefix: be-go }
+  frontend:
+    - { id: react, status: ready, branchPrefix: fe-react }
+    - { id: vue, status: planned, branchPrefix: fe-vue }
+
+stages:
+  - { id: planning, title: "1. 需求拆解" }
+  - { id: design, title: "2. 前后端设计" }
+  - { id: infra, title: "3. 基建脚手架" }
+  - { id: dev, title: "4. 核心研发" }
+  - { id: verify, title: "5. 联调与评测" }
+  - { id: release, title: "6. 容器发布" }
+
+nodes:
+  - { id: product-spec, stage: planning, needs: [], startRef: shared/product-spec-start, solutionRef: shared/product-spec-solution, ciJob: check-01-spec }
+  - { id: frontend-design, stage: design, needs: [product-spec], startRef: shared/frontend-design-start, solutionRef: shared/frontend-design-solution, ciJob: check-02a-fe-design }
+  - { id: backend-design, stage: design, needs: [product-spec], startRef: shared/backend-design-start, solutionRef: shared/backend-design-solution, ciJob: check-02b-be-design }
+  - { id: database-design, stage: design, needs: [product-spec], startRef: shared/database-design-start, solutionRef: shared/database-design-solution, ciJob: check-02c-db-design }
+  - { id: dev-bootstrap, stage: infra, needs: [backend-design, database-design], startRef: shared/dev-bootstrap-start, solutionRef: shared/dev-bootstrap-solution, ciJob: check-03-bootstrap }
+  - { id: rag-ingest-api, stage: dev, needs: [dev-bootstrap], startRef: be-ts/rag-ingest-start, solutionRef: be-ts/rag-ingest-solution, ciJob: check-04a-ingest-ts }
+  - { id: hybrid-search-sse-api, stage: dev, needs: [dev-bootstrap], startRef: be-ts/hybrid-sse-start, solutionRef: be-ts/hybrid-sse-solution, ciJob: check-04b-search-sse-ts }
+  - { id: frontend-chat-app, stage: dev, needs: [frontend-design, dev-bootstrap], startRef: fe-react/chat-app-start, solutionRef: fe-react/chat-app-solution, ciJob: check-04c-frontend-react }
+  - { id: e2e-security, stage: verify, needs: [rag-ingest-api, hybrid-search-sse-api, frontend-chat-app], startRef: shared/e2e-security-start, solutionRef: shared/e2e-security-solution, ciJob: check-05a-e2e-sec }
+  - { id: rag-evaluation, stage: verify, needs: [rag-ingest-api, hybrid-search-sse-api], startRef: shared/rag-evaluation-start, solutionRef: shared/rag-evaluation-solution, ciJob: check-05b-rag-eval }
+  - { id: docker-cicd-release, stage: release, needs: [e2e-security, rag-evaluation], startRef: shared/docker-cicd-release-start, solutionRef: shared/docker-cicd-release-solution, ciJob: check-06-release }

@@ -1,0 +1,17 @@
+{
+  "name": "mini-dify-rag",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "SuperUnknown Standalone Project Course #1: Mini-Dify / RAGFlow Enterprise AI Knowledge Base",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node server/index.mjs",
+    "verify": "node checks/verify.mjs",
+    "verify:all": "node checks/verify.mjs --all",
+    "test": "node --test tests/e2e-security.test.mjs",
+    "eval": "node eval/run-eval.mjs"
+  }
+}

@@ -1,0 +1,452 @@
+#!/usr/bin/env node
+/**
+ * SuperUnknown Course Pipeline — Black-Box Step & Module Verifier
+ * Usage:
+ *   node checks/verify.mjs <module-id>            # Verify all 3 steps of a module
+ *   node checks/verify.mjs <module-id> --step=1   # Verify a single progressive step (1|2|3)
+ *   node checks/verify.mjs --all                  # Verify all 11 modules end-to-end
+ *   node checks/verify.mjs --check-integrity      # Verify checks/verify.mjs & .su-verify integrity
+ */
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+function readText(rel) {
+  const full = path.join(ROOT, rel);
+  assert.ok(fs.existsSync(full), `缺少必需文件：${rel}`);
+  return fs.readFileSync(full, 'utf8');
+}
+
+async function importFresh(rel) {
+  const full = path.join(ROOT, rel);
+  assert.ok(fs.existsSync(full), `缺少必需代码文件：${rel}`);
+  return import(`${pathToFileURL(full).href}?t=${Date.now()}-${Math.random()}`);
+}
+
+const MODULES = {
+  'product-spec': {
+    1: async () => {
+      const prd = readText('docs/prd.md');
+      assert.match(prd, /user_id/i, 'docs/prd.md 需明确按服务端 user_id 做多租户隔离');
+      assert.match(prd, /10\s*MB/i, 'docs/prd.md 需写明 10MB 文件大小上限');
+      assert.match(prd, /\.md/i, 'docs/prd.md 需写明 .md 格式白名单');
+      assert.match(prd, /\.txt/i, 'docs/prd.md 需写明 .txt 格式白名单');
+    },
+    2: async () => {
+      const prd = readText('docs/prd.md');
+      for (const kw of ['知识库', '上传', '流式', '引用']) {
+        assert.ok(prd.includes(kw), `docs/prd.md 核心用户旅程缺少「${kw}」环节`);
+      }
+      assert.match(prd, /charStart|原文/i, 'docs/prd.md 需说明点击引用定位原文片段');
+    },
+    3: async () => {
+      const prd = readText('docs/prd.md');
+      const edge = readText('docs/edge-cases.md');
+      assert.match(prd, /403|404/, 'docs/prd.md 需定下跨租户 403/404 红线');
+      assert.match(prd, /Recall@5\s*>=\s*0\.85/i, 'docs/prd.md 需定下 Recall@5 >= 0.85 红线');
+      assert.match(edge, /空知识库/, 'docs/edge-cases.md 需覆盖空知识库边界');
+      assert.match(edge, /10\s*MB/i, 'docs/edge-cases.md 需覆盖 >10MB 超限文件边界');
+      assert.match(edge, /0\.015/, 'docs/edge-cases.md 需覆盖 RRF < 0.015 诚实拒答边界');
+    },
+  },
+
+  'frontend-design': {
+    1: async () => {
+      const arch = readText('docs/frontend-arch.md');
+      for (const kw of ['AppShell', 'Sidebar', 'ChatCanvas', 'CitationDrawer', 'charStart', 'charEnd', 'min-h-0']) {
+        assert.ok(arch.includes(kw), `docs/frontend-arch.md 缺少关键架构约定：${kw}`);
+      }
+    },
+    2: async () => {
+      const sm = readText('docs/chat-state-machine.md');
+      for (const kw of ['idle', 'streaming', 'aborted', 'error', 'AbortController']) {
+        assert.ok(sm.includes(kw), `docs/chat-state-machine.md 缺少状态机要素：${kw}`);
+      }
+    },
+    3: async () => {
+      const arch = readText('docs/frontend-arch.md');
+      assert.match(arch, /dangerouslySetInnerHTML|innerHTML/, 'docs/frontend-arch.md 需明确禁用 dangerouslySetInnerHTML/innerHTML');
+      assert.match(arch, /aria-label/, 'docs/frontend-arch.md 需约定图标按钮 aria-label 无障碍规范');
+    },
+  },
+
+  'backend-design': {
+    1: async () => {
+      const api = readText('docs/openapi.yaml');
+      assert.match(api, /openapi:\s*3\./, 'docs/openapi.yaml 需声明 OpenAPI 3.x');
+      for (const p of ['/api/kb:', '/api/kb/{id}/documents:', '/api/kb/{id}/retrieve:', '/api/kb/{id}/chat:']) {
+        assert.ok(api.includes(p), `docs/openapi.yaml 缺少核心路径：${p}`);
+      }
+      assert.ok(!/\/api\/kb\/\{userId\}/i.test(api), '禁止在路径中透传 userId 参数');
+    },
+    2: async () => {
+      const sse = readText('docs/sse-protocol.md');
+      for (const kw of ['text/event-stream', 'citations', 'delta', 'done', 'charStart', 'charEnd']) {
+        assert.ok(sse.includes(kw), `docs/sse-protocol.md 缺少协议要素：${kw}`);
+      }
+    },
+    3: async () => {
+      const api = readText('docs/openapi.yaml');
+      assert.match(api, /securitySchemes:/, 'docs/openapi.yaml 需声明鉴权 securitySchemes');
+      assert.match(api, /403|404/, 'docs/openapi.yaml 需声明跨租户 403/404 响应');
+    },
+  },
+
+  'database-design': {
+    1: async () => {
+      const sql = readText('db/001_init.sql');
+      assert.match(sql, /CREATE\s+EXTENSION\s+IF\s+NOT\s+EXISTS\s+vector/i, 'db/001_init.sql 缺少 pgvector 幂等扩展语句');
+      for (const tbl of ['knowledge_bases', 'documents', 'document_chunks']) {
+        assert.match(sql, new RegExp(`CREATE\\s+TABLE\\s+IF\\s+NOT\\s+EXISTS\\s+${tbl}`, 'i'), `缺少幂等建表语句：${tbl}`);
+      }
+      assert.match(sql, /ON\s+DELETE\s+CASCADE/i, '外键需启用 ON DELETE CASCADE');
+      assert.match(sql, /UNIQUE\s*\(\s*user_id\s*,\s*kb_id\s*,\s*content_sha256\s*\)/i, 'documents 缺少 (user_id, kb_id, content_sha256) 唯一约束');
+    },
+    2: async () => {
+      const sql = readText('db/001_init.sql');
+      assert.match(sql, /char_start\s+int\s+NOT\s+NULL/i, 'document_chunks 缺少 char_start 列');
+      assert.match(sql, /char_end\s+int\s+NOT\s+NULL/i, 'document_chunks 缺少 char_end 列');
+      assert.match(sql, /embedding\s+vector\(1536\)/i, 'document_chunks 缺少 embedding vector(1536) 列');
+      assert.match(sql, /GENERATED\s+ALWAYS\s+AS[\s\S]*to_tsvector[\s\S]*STORED/i, 'document_chunks 缺少 STORED tsvector 生成列');
+    },
+    3: async () => {
+      const sql = readText('db/001_init.sql');
+      const doc = readText('docs/db-indexes.md');
+      assert.match(sql, /CREATE\s+INDEX\s+IF\s+NOT\s+EXISTS\s+\w+\s+ON\s+document_chunks\s*\(\s*user_id\s*,\s*kb_id\s*\)/i, '缺少 (user_id, kb_id) 租户复合索引');
+      assert.match(sql, /USING\s+hnsw\s*\(\s*embedding\s+vector_cosine_ops\s*\)/i, '缺少 HNSW 向量索引');
+      assert.match(sql, /USING\s+gin\s*\(\s*tsv\s*\)/i, '缺少 GIN 全文索引');
+      assert.match(doc, /HNSW/i, 'docs/db-indexes.md 缺少 HNSW 索引说明');
+      assert.match(doc, /GIN/i, 'docs/db-indexes.md 缺少 GIN 索引说明');
+    },
+  },
+
+  'dev-bootstrap': {
+    1: async () => {
+      const compose = readText('compose.yaml');
+      assert.match(compose, /pgvector\/pgvector:pg17/, 'compose.yaml 必须使用 pgvector/pgvector:pg17 镜像');
+      assert.match(compose, /001_init\.sql/, 'compose.yaml 需挂载 db/001_init.sql');
+      assert.match(compose, /pg_isready/, 'compose.yaml 需配置 pg_isready healthcheck');
+    },
+    2: async () => {
+      const { checkHealth } = await importFresh('server/health.mjs');
+      let probedSql = '';
+      const okRes = await checkHealth(async (sql) => { probedSql = sql; return { rows: [{ ok: 1 }] }; });
+      assert.match(probedSql, /SELECT\s+1/i, 'checkHealth 必须真实执行 SELECT 1');
+      assert.equal(okRes.status, 200, '数据库健康时必须返回 200');
+      assert.equal(okRes.body.ok, true);
+
+      const failRes = await checkHealth(async () => { throw new Error('ECONNREFUSED'); });
+      assert.equal(failRes.status, 503, '数据库不可达时必须返回 503 而非 200');
+      assert.equal(failRes.body.ok, false);
+    },
+    3: async () => {
+      const envExample = readText('.env.example');
+      assert.match(envExample, /DATABASE_URL=/, '.env.example 缺少 DATABASE_URL');
+      assert.match(envExample, /MOCK_LLM=true/, '.env.example 需默认开启 MOCK_LLM=true');
+      assert.ok(!/sk-[A-Za-z0-9]{16,}/.test(envExample), '.env.example 严禁包含真实 API Key');
+      const { checkHealth } = await importFresh('server/health.mjs');
+      const res = await checkHealth(async () => ({ rows: [1] }));
+      assert.equal(typeof res.body.mockLlm, 'boolean', 'checkHealth 响应体需包含 mockLlm 状态');
+    },
+  },
+
+  'rag-ingest-api': {
+    1: async () => {
+      const { splitChunks } = await importFresh('server/rag/chunker.mjs');
+      assert.deepEqual(splitChunks(''), [], '空字符串应返回空数组');
+      const sample = '混合检索先执行 pgvector 语义向量召回，再结合 PostgreSQL 全文索引通过 RRF 融合排序。'.repeat(12);
+      const chunks = splitChunks(sample, 100, 20);
+      assert.ok(chunks.length >= 5, '应产生多个重叠分块');
+      for (const c of chunks) {
+        assert.equal(sample.slice(c.charStart, c.charEnd), c.content, 'text.slice(charStart, charEnd) 必须严格等于 content');
+      }
+      assert.equal(chunks[1].charStart, 80, '滑窗步长应为 size - overlap = 80');
+      const edge = splitChunks('abcdef', 4, 99);
+      assert.ok(edge.length > 0, 'overlap >= size 时不能死循环');
+    },
+    2: async () => {
+      const { createMemoryStore } = await importFresh('server/store/memory-store.mjs');
+      const { ingestDocument } = await importFresh('server/routes/documents.mjs');
+      const store = createMemoryStore();
+      store.createKb({ id: 'kb-1', userId: 'u1', name: 'U1' });
+      store.createKb({ id: 'kb-2', userId: 'u2', name: 'U2' });
+
+      const first = await ingestDocument({ userId: 'u1', kbId: 'kb-1', name: 'a.md', content: 'same content body', store });
+      assert.equal(first.status, 201);
+      assert.equal(first.deduplicated, false);
+
+      const dup = await ingestDocument({ userId: 'u1', kbId: 'kb-1', name: 'renamed.md', content: 'same content body', store });
+      assert.equal(dup.deduplicated, true, '同租户同知识库重复内容必须幂等去重');
+      assert.equal(store.listDocs('u1', 'kb-1').length, 1);
+
+      const otherTenant = await ingestDocument({ userId: 'u2', kbId: 'kb-2', name: 'a.md', content: 'same content body', store });
+      assert.equal(otherTenant.deduplicated, false, '不同租户上传相同内容不能互相冲突');
+    },
+    3: async () => {
+      const { createMemoryStore } = await importFresh('server/store/memory-store.mjs');
+      const { ingestDocument } = await importFresh('server/routes/documents.mjs');
+      const store = createMemoryStore();
+      store.createKb({ id: 'kb-tx', userId: 'u1', name: 'TX' });
+      let seen = 0;
+      await assert.rejects(
+        () => ingestDocument({
+          userId: 'u1',
+          kbId: 'kb-tx',
+          name: 'big.md',
+          content: '测试单事务原子回滚。'.repeat(60),
+          store,
+          onInsertChunk: async () => {
+            seen += 1;
+            if (seen === 2) throw new Error('simulated chunk failure');
+          },
+        }),
+        /simulated chunk failure/,
+      );
+      assert.equal(store.listDocs('u1', 'kb-tx').length, 0, '事务失败后不得残留孤儿 document 记录');
+      assert.equal(store.listChunks('u1', 'kb-tx').length, 0, '事务失败后不得残留部分 chunks');
+    },
+  },
+
+  'hybrid-search-sse-api': {
+    1: async () => {
+      const { mergeRrf } = await importFresh('server/rag/rrf.mjs');
+      const ranked = mergeRrf(['c1', 'c2', 'c3'], ['c2', 'c4'], 60);
+      assert.equal(ranked[0].id, 'c2', '同时被向量和全文命中的 c2 应排第一');
+      assert.ok(Math.abs(ranked[0].score - (1 / 62 + 1 / 61)) < 1e-9, 'RRF 必须使用 1-based 排名：1/(60+rank)');
+      assert.ok(ranked[0].score > ranked[1].score, '结果必须按 RRF 分数降序排列');
+    },
+    2: async () => {
+      const { createMemoryStore } = await importFresh('server/store/memory-store.mjs');
+      const { ingestDocument } = await importFresh('server/routes/documents.mjs');
+      const { retrieveForTenant } = await importFresh('server/routes/chat.mjs');
+      const store = createMemoryStore();
+      store.createKb({ id: 'kb-a', userId: 'u-a', name: 'A' });
+      await ingestDocument({ userId: 'u-a', kbId: 'kb-a', name: 'spec.md', content: 'RRF 融合公式 k=60 合并向量与全文检索。', store });
+
+      const cross = retrieveForTenant({ userId: 'u-b', kbId: 'kb-a', query: 'RRF', store });
+      assert.ok([403, 404].includes(cross.status), '跨租户检索必须返回 403 或 404');
+      assert.equal(cross.citations.length, 0);
+
+      const unrelated = retrieveForTenant({ userId: 'u-a', kbId: 'kb-a', query: '今天杭州西湖天气如何', store });
+      assert.equal(unrelated.abstained, true, '低分无命中必须诚实拒答');
+      assert.deepEqual(unrelated.citations, [], '诚实拒答不得编造 citations');
+    },
+    3: async () => {
+      const { streamChatSse } = await importFresh('server/routes/chat.mjs');
+      const frames = [];
+      await streamChatSse({
+        citations: [{ num: 1, doc: 'rag.md', charStart: 0, charEnd: 12 }],
+        tokens: ['你好', '世界'],
+        write: (f) => frames.push(f),
+      });
+      assert.ok(frames[0].startsWith('event: citations\n'), '首帧必须为 event: citations');
+      assert.ok(frames[1].startsWith('event: delta\n'), '中间帧必须为 event: delta');
+      assert.ok(frames.at(-1).startsWith('event: done\n'), '末帧必须为 event: done');
+      assert.ok(frames.every((f) => f.endsWith('\n\n')), '每帧必须以 \\n\\n 结束');
+
+      const ac = new AbortController();
+      const partial = [];
+      const stopRes = await streamChatSse({
+        citations: [{ num: 1, doc: 'rag.md', charStart: 0, charEnd: 12 }],
+        tokens: ['A', 'B', 'C'],
+        signal: ac.signal,
+        write: (f) => {
+          partial.push(f);
+          if (partial.length === 2) ac.abort();
+        },
+      });
+      assert.equal(stopRes.aborted, true, 'AbortSignal 触发时应立即中止推流');
+      assert.ok(!partial.some((f) => f.startsWith('event: done')), '中止后不应再发送 done 帧');
+    },
+  },
+
+  'frontend-chat-app': {
+    1: async () => {
+      const { readSse } = await importFresh('web/lib/sse.mjs');
+      const fullPayload = new TextEncoder().encode(
+        'event: citations\ndata: [{"num":1,"doc":"rag.md"}]\n\nevent: delta\ndata: {"text":"中文融合检索 [1]"}\n\nevent: done\ndata: {"latencyMs":12}\n\n',
+      );
+      // Deliberately split right in the middle of a 3-byte UTF-8 Chinese character ("中")
+      const splitIndex = fullPayload.indexOf(0xe4) + 1;
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(fullPayload.slice(0, splitIndex));
+          controller.enqueue(fullPayload.slice(splitIndex, splitIndex + 9));
+          controller.enqueue(fullPayload.slice(splitIndex + 9));
+          controller.close();
+        },
+      });
+      const events = [];
+      for await (const ev of readSse(stream)) events.push(ev);
+      assert.equal(events.length, 3, '跨包切分后应完整还原 3 条 SSE 帧');
+      assert.equal(events[1].data.text, '中文融合检索 [1]', 'UTF-8 中文多字节跨 chunk 解码不得出现乱码');
+    },
+    2: async () => {
+      const { createChatStreamController } = await importFresh('web/lib/sse.mjs');
+      const ctrl = createChatStreamController();
+      const snapshot = await ctrl.run(async () => new ReadableStream({
+        start(c) {
+          c.enqueue(new TextEncoder().encode('event: delta\ndata: {"text":"已生成一半"}\n\n'));
+          setTimeout(() => {
+            ctrl.stop();
+            c.enqueue(new TextEncoder().encode('event: delta\ndata: {"text":"不该再拼入"}\n\n'));
+            c.close();
+          }, 5);
+        },
+      }));
+      assert.equal(snapshot.state, 'aborted', '主动停止应进入 aborted 状态而非 error');
+      assert.equal(snapshot.text, '已生成一半', '主动停止必须完整保留已输出文本');
+    },
+    3: async () => {
+      const drawerSrc = readText('web/components/CitationDrawer.tsx');
+      const codeOnly = drawerSrc.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+      assert.ok(!/dangerouslySetInnerHTML|innerHTML/.test(codeOnly), 'CitationDrawer 严禁使用 dangerouslySetInnerHTML/innerHTML');
+      assert.match(drawerSrc, /<mark>/, 'CitationDrawer 应使用 <mark> 安全包裹高亮文本');
+      const { splitHighlight } = await importFresh('web/lib/highlight.mjs');
+      const res = splitHighlight('Hello <script>x</script> World', 6, 24);
+      assert.equal(res.before, 'Hello ');
+      assert.equal(res.match, '<script>x</script>');
+      assert.equal(res.after, ' World');
+      const clamped = splitHighlight('abc', -5, 999);
+      assert.equal(clamped.match, 'abc', '越界坐标应安全钳位不崩溃');
+    },
+  },
+
+  'e2e-security': {
+    1: async () => {
+      const src = readText('tests/e2e-security.test.mjs');
+      assert.match(src, /403|404/, '需包含跨租户 403/404 断言');
+      assert.match(src, /user-b/i, '需构造双租户越权访问用例');
+      execFileSync(process.execPath, ['--test', '--test-name-pattern=Step 1', path.join(ROOT, 'tests/e2e-security.test.mjs')], { stdio: 'pipe' });
+    },
+    2: async () => {
+      const src = readText('tests/e2e-security.test.mjs');
+      assert.match(src, /MAX_DOC_BYTES|10\s*\*\s*1024/, '需在内存构造 >10MB 超限样本');
+      assert.match(src, /\.exe/i, '需验证非法后缀拒绝');
+      execFileSync(process.execPath, ['--test', '--test-name-pattern=Step 2', path.join(ROOT, 'tests/e2e-security.test.mjs')], { stdio: 'pipe' });
+    },
+    3: async () => {
+      execFileSync(process.execPath, ['--test', path.join(ROOT, 'tests/e2e-security.test.mjs')], { stdio: 'pipe' });
+    },
+  },
+
+  'rag-evaluation': {
+    1: async () => {
+      const ds = JSON.parse(readText('eval/dataset.json'));
+      assert.ok(Array.isArray(ds.cases) && ds.cases.length >= 20, 'eval/dataset.json 至少包含 20 道评测题');
+      const negs = ds.cases.filter((c) => c.shouldAbstain === true);
+      assert.ok(negs.length >= 3, 'eval/dataset.json 至少包含 3 道应诚实拒答负样本');
+      const pos = ds.cases.filter((c) => !c.shouldAbstain);
+      assert.ok(pos.every((c) => typeof c.expectedDoc === 'string' && c.expectedDoc.length > 0), '正样本必须标注 expectedDoc');
+    },
+    2: async () => {
+      const src = readText('eval/run-eval.mjs');
+      assert.match(src, /mergeRrf/, 'eval/run-eval.mjs 必须真实调用 mergeRrf 而非硬编码指标');
+      const { evaluateDataset } = await importFresh('eval/run-eval.mjs');
+      const report = evaluateDataset();
+      assert.ok(report.hybridRecallAt5 >= report.vectorRecallAt5, 'RRF 混合检索 Recall@5 应不低于纯向量基线');
+    },
+    3: async () => {
+      const { evaluateDataset, MIN_RECALL_AT_5, MIN_ABSTAIN_ACC } = await importFresh('eval/run-eval.mjs');
+      const report = evaluateDataset();
+      assert.ok(report.hybridRecallAt5 >= MIN_RECALL_AT_5, `Recall@5 (${report.hybridRecallAt5}) 未达标 >= ${MIN_RECALL_AT_5}`);
+      assert.ok(report.abstainAcc >= MIN_ABSTAIN_ACC, `拒答准确率 (${report.abstainAcc}) 未达标 >= ${MIN_ABSTAIN_ACC}`);
+      execFileSync(process.execPath, [path.join(ROOT, 'eval/run-eval.mjs')], { stdio: 'pipe' });
+    },
+  },
+
+  'docker-cicd-release': {
+    1: async () => {
+      const df = readText('Dockerfile');
+      assert.match(df, /FROM\s+.*\s+AS\s+builder/i, 'Dockerfile 需包含 builder 构建阶段');
+      assert.match(df, /FROM\s+.*\s+AS\s+runtime/i, 'Dockerfile 需包含 runtime 运行阶段');
+      assert.match(df, /COPY\s+--from=builder/i, 'runtime 阶段需从 builder 复制产物');
+      assert.match(df, /USER\s+node/i, '生产镜像必须切到非 root 用户 USER node');
+      assert.match(df, /HEALTHCHECK[\s\S]*\/api\/health/i, 'Dockerfile 需配置 /api/health HEALTHCHECK');
+    },
+    2: async () => {
+      const ci = readText('.github/workflows/ci.yml');
+      assert.match(ci, /push:/, 'ci.yml 需配置 push 触发');
+      assert.match(ci, /pull_request:/, 'ci.yml 需配置 pull_request 触发');
+      assert.match(ci, /e2e-security\.test\.mjs/, 'ci.yml 需执行越权安全测试');
+      assert.match(ci, /run-eval\.mjs/, 'ci.yml 需执行 RAG 召回率门禁');
+      assert.match(ci, /docker\s+build/, 'ci.yml 需验证 docker build');
+      assert.ok(!/continue-on-error:\s*true/i.test(ci), '严禁对安全/评测门禁开启 continue-on-error: true');
+    },
+    3: async () => {
+      const deploy = readText('docs/deploy.md');
+      assert.match(deploy, /docker\s+compose/i, 'docs/deploy.md 需包含 docker compose 启动命令');
+      assert.match(deploy, /\/api\/health/, 'docs/deploy.md 需包含 /api/health 烟雾检查');
+      assert.match(deploy, /回滚/, 'docs/deploy.md 需包含按镜像 Tag 快速回滚步骤');
+    },
+  },
+};
+
+function checkIntegrity() {
+  const manifestPath = path.join(ROOT, 'checks/manifest.json');
+  assert.ok(fs.existsSync(manifestPath), '缺少防篡改指纹 checks/manifest.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  const actualHash = createHash('sha256').update(fs.readFileSync(path.join(ROOT, 'checks/verify.mjs'))).digest('hex');
+  assert.equal(actualHash, manifest.verifySha256, '检测到 checks/verify.mjs 被修改！请恢复官方验收脚本');
+
+  const verifyFile = path.join(ROOT, '.su-verify');
+  if (fs.existsSync(verifyFile)) {
+    const token = fs.readFileSync(verifyFile, 'utf8').trim();
+    assert.match(token, /^SU-[2-9A-HJ-NP-Z]{6}$/, `.su-verify 格式非法（收到 "${token}"），期望 SU-XXXXXX`);
+    console.log(`✔ [PASS] checks/verify.mjs 指纹完整，.su-verify 归属校验码格式有效 (${token})`);
+  } else {
+    console.log('✔ [PASS] checks/verify.mjs 指纹完整（本地尚未写入 .su-verify）');
+  }
+}
+
+async function runModule(moduleId, stepArg) {
+  const mod = MODULES[moduleId];
+  if (!mod) {
+    console.error(`未知模块 ID: "${moduleId}"。支持：${Object.keys(MODULES).join(', ')}`);
+    process.exit(1);
+  }
+  const stepsToRun = stepArg ? [Number(stepArg)] : [1, 2, 3];
+  for (const s of stepsToRun) {
+    if (!mod[s]) {
+      console.error(`模块 ${moduleId} 不存在 step ${s}`);
+      process.exit(1);
+    }
+    try {
+      await mod[s]();
+      console.log(`✔ [PASS] ${moduleId} --step=${s}`);
+    } catch (err) {
+      console.error(`✘ [FAIL] ${moduleId} --step=${s}: ${err instanceof Error ? err.message : String(err)}`);
+      process.exit(1);
+    }
+  }
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  if (args.includes('--check-integrity')) {
+    checkIntegrity();
+    return;
+  }
+  if (args.includes('--all')) {
+    for (const id of Object.keys(MODULES)) await runModule(id, null);
+    console.log(`\n🎉 ALL ${Object.keys(MODULES).length} MODULES (33 STEPS) PASSED!`);
+    return;
+  }
+  const moduleId = args.find((a) => !a.startsWith('--'));
+  const stepFlag = args.find((a) => a.startsWith('--step='))?.split('=')[1] ?? null;
+  if (!moduleId) {
+    console.error('用法：node checks/verify.mjs <module-id> [--step=1|2|3] | --all | --check-integrity');
+    process.exit(1);
+  }
+  await runModule(moduleId, stepFlag);
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

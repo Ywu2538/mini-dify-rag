@@ -1,0 +1,120 @@
+name: SuperUnknown Course Pipeline Auto-Grader
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  verify-integrity:
+    name: Verify .su-verify & Checks Integrity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: Check .su-verify ownership token (required on student forks)
+        run: |
+          if [ -f .su-verify ]; then
+            grep -Eq '^SU-[2-9A-HJ-NP-Z]{6}$' .su-verify
+          fi
+      - name: Check checks/verify.mjs tamper-resistance
+        run: node checks/verify.mjs --check-integrity
+
+  check-01-spec:
+    needs: verify-integrity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node checks/verify.mjs product-spec
+
+  check-02a-fe-design:
+    needs: verify-integrity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node checks/verify.mjs frontend-design
+
+  check-02b-be-design:
+    needs: verify-integrity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node checks/verify.mjs backend-design
+
+  check-02c-db-design:
+    needs: verify-integrity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node checks/verify.mjs database-design
+
+  check-03-bootstrap:
+    needs: verify-integrity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node checks/verify.mjs dev-bootstrap
+
+  check-04a-ingest-ts:
+    needs: verify-integrity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node checks/verify.mjs rag-ingest-api
+
+  check-04b-search-sse-ts:
+    needs: verify-integrity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node checks/verify.mjs hybrid-search-sse-api
+
+  check-04c-frontend-react:
+    needs: verify-integrity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node checks/verify.mjs frontend-chat-app
+
+  check-05a-e2e-sec:
+    needs: verify-integrity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node checks/verify.mjs e2e-security
+
+  check-05b-rag-eval:
+    needs: verify-integrity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node checks/verify.mjs rag-evaluation
+
+  check-06-release:
+    needs: verify-integrity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node checks/verify.mjs docker-cicd-release
