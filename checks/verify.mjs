@@ -637,6 +637,79 @@ function checkIntegrity() {
   }
 }
 
+const STEP_TARGET_FILES = {
+  'product-spec': { 1: 'docs/prd.md', 2: 'docs/prd.md', 3: 'docs/edge-cases.md' },
+  'frontend-design': { 1: 'docs/frontend-arch.md', 2: 'docs/chat-state-machine.md', 3: 'docs/frontend-arch.md' },
+  'backend-design': { 1: 'docs/backend-arch.md', 2: 'docs/openapi.yaml', 3: 'docs/sse-protocol.md', 4: 'docs/openapi.yaml' },
+  'database-design': { 1: 'db/001_init.sql', 2: 'db/001_init.sql', 3: 'docs/db-indexes.md' },
+  'dev-bootstrap': { 1: 'compose.yaml', 2: 'server/health.mjs', 3: '.env.example', 4: 'server/index.mjs' },
+  'fe-bootstrap': { 1: 'web/index.html', 2: 'web/styles.css', 3: 'web/lib/api.mjs' },
+  'rag-ingest-api': { 1: 'server/rag/chunker.mjs', 2: 'server/routes/documents.mjs', 3: 'server/routes/documents.mjs' },
+  'rag-ingest-api:java': {
+    1: 'stacks/java/src/main/java/com/superunknown/minidify/rag/Chunker.java',
+    2: 'stacks/java/src/main/java/com/superunknown/minidify/service/DocumentService.java',
+    3: 'stacks/java/src/main/java/com/superunknown/minidify/service/DocumentService.java',
+  },
+  'hybrid-search-sse-api': { 1: 'server/rag/rrf.mjs', 2: 'server/routes/chat.mjs', 3: 'server/routes/chat.mjs' },
+  'hybrid-search-sse-api:java': {
+    1: 'stacks/java/src/main/java/com/superunknown/minidify/rag/RrfFusion.java',
+    2: 'stacks/java/src/main/java/com/superunknown/minidify/service/ChatService.java',
+    3: 'stacks/java/src/main/java/com/superunknown/minidify/service/ChatService.java',
+  },
+  'frontend-chat-app': { 1: 'web/lib/sse.mjs', 2: 'web/lib/sse.mjs', 3: 'web/components/CitationDrawer.tsx', 4: 'web/app.mjs' },
+  'e2e-security': { 1: 'tests/e2e-security.test.mjs', 2: 'tests/e2e-security.test.mjs', 3: 'tests/e2e-security.test.mjs' },
+  'rag-evaluation': { 1: 'eval/dataset.json', 2: 'eval/run-eval.mjs', 3: 'eval/run-eval.mjs' },
+  'docker-cicd-release': { 1: 'Dockerfile', 2: '.github/workflows/ci.yml', 3: 'docs/deploy.md' },
+};
+
+function resolveTargetFile(moduleId, stepNum, useJava) {
+  const key = useJava ? `${moduleId}:java` : moduleId;
+  return STEP_TARGET_FILES[key]?.[stepNum] ?? STEP_TARGET_FILES[moduleId]?.[stepNum] ?? 'README.md';
+}
+
+function summarizeErrorReason(err) {
+  const raw = (err instanceof Error ? err.message : String(err)).trim();
+  const firstLine = raw.split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? '验收断言未通过';
+  return firstLine.length > 260 ? `${firstLine.slice(0, 257)}...` : firstLine;
+}
+
+function escapeWorkflowCommandValue(value) {
+  return String(value).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+}
+
+function emitFailureDiagnostic(moduleId, stepNum, useJava, err) {
+  const stack = useJava ? 'java' : 'ts';
+  const suffix = useJava ? ' [--stack=java]' : '';
+  const targetFile = resolveTargetFile(moduleId, stepNum, useJava);
+  const reason = summarizeErrorReason(err);
+  const reproCmd = useJava
+    ? `node checks/verify.mjs ${moduleId} --stack=java --step=${stepNum}`
+    : `node checks/verify.mjs ${moduleId} --step=${stepNum}`;
+
+  console.error(`✘ [FAIL] ${moduleId}${suffix} --step=${stepNum}: ${reason}`);
+  console.error(`   ↳ 建议检查文件：${targetFile}`);
+  console.error(`   ↳ 本地单步复现：${reproCmd}`);
+
+  if (process.env.GITHUB_ACTIONS === 'true') {
+    const title = `SU_FAIL|${moduleId}|step=${stepNum}|${stack}`;
+    console.log(`::error file=${targetFile},title=${title}::${escapeWorkflowCommandValue(reason)}`);
+  }
+
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    try {
+      const md = [
+        `### ❌ ${moduleId}${useJava ? ' (Java)' : ''} 第 ${stepNum} 步验收未通过`,
+        '',
+        `- **建议检查文件**：\`${targetFile}\``,
+        `- **失败原因**：${reason}`,
+        `- **本地单步复现**：\`${reproCmd}\``,
+        '',
+      ].join('\n');
+      fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md, 'utf8');
+    } catch { /* ignore summary write failures */ }
+  }
+}
+
 async function runModule(moduleId, stepArg, stackArg = 'ts') {
   const useJava = stackArg === 'java' && Boolean(JAVA_MODULES[moduleId]);
   const mod = useJava ? JAVA_MODULES[moduleId] : MODULES[moduleId];
@@ -655,7 +728,7 @@ async function runModule(moduleId, stepArg, stackArg = 'ts') {
       await mod[s]();
       console.log(`✔ [PASS] ${moduleId}${suffix} --step=${s}`);
     } catch (err) {
-      console.error(`✘ [FAIL] ${moduleId}${suffix} --step=${s}: ${err instanceof Error ? err.message : String(err)}`);
+      emitFailureDiagnostic(moduleId, s, useJava, err);
       process.exit(1);
     }
   }
