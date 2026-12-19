@@ -6,7 +6,7 @@
 | 目录 / 分支前缀 | 目标技术栈 | 状态 |
 | --- | --- | --- |
 | `be-ts/*` | TypeScript / Node 22+ | 已就绪（本仓主参考） |
-| `be-java/*` | JDK 21 + Spring Boot 3 | 扩展槽位 |
+| `be-java/*` | JDK 21 + Spring Boot 3.5 | 已就绪（`stacks/java/`，共用 OpenAPI/SSE 契约与黑盒校验） |
 | `be-py/*` | Python 3.12 + FastAPI | 扩展槽位 |
 | `be-go/*` | Go 1.23 + Gin + pgx | 扩展槽位 |
 | `fe-react/*` | React 19 + TypeScript | 已就绪（本仓主参考） |

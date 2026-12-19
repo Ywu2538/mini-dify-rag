@@ -82,12 +82,35 @@ stages:
         commands:
           - node checks/verify.mjs rag-ingest-api
 
+      - step: build@maven
+        name: check-04a-ingest-java
+        displayName: check-04a-ingest-java
+        jdkVersion: '21'
+        mavenVersion: '3.9'
+        commands:
+          - javac --release 21 -encoding UTF-8 -d /tmp/su-java stacks/java/src/main/java/com/superunknown/minidify/rag/*.java stacks/java/src/main/java/com/superunknown/minidify/store/*.java stacks/java/src/main/java/com/superunknown/minidify/service/*.java checks/java/JavaBlackBoxGrader.java
+          - java -cp /tmp/su-java JavaBlackBoxGrader rag-ingest-api 1
+          - java -cp /tmp/su-java JavaBlackBoxGrader rag-ingest-api 2
+          - java -cp /tmp/su-java JavaBlackBoxGrader rag-ingest-api 3
+
       - step: build@nodejs
         name: check-04b-search-sse-ts
         displayName: check-04b-search-sse-ts
         nodeVersion: 22.14.0
         commands:
           - node checks/verify.mjs hybrid-search-sse-api
+
+      - step: build@maven
+        name: check-04b-search-sse-java
+        displayName: check-04b-search-sse-java
+        jdkVersion: '21'
+        mavenVersion: '3.9'
+        commands:
+          - javac --release 21 -encoding UTF-8 -d /tmp/su-java stacks/java/src/main/java/com/superunknown/minidify/rag/*.java stacks/java/src/main/java/com/superunknown/minidify/store/*.java stacks/java/src/main/java/com/superunknown/minidify/service/*.java checks/java/JavaBlackBoxGrader.java
+          - java -cp /tmp/su-java JavaBlackBoxGrader hybrid-search-sse-api 1
+          - java -cp /tmp/su-java JavaBlackBoxGrader hybrid-search-sse-api 2
+          - java -cp /tmp/su-java JavaBlackBoxGrader hybrid-search-sse-api 3
+          - mvn -B -f stacks/java/pom.xml test
 
       - step: build@nodejs
         name: check-04c-frontend-react
