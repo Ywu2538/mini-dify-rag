@@ -162,6 +162,78 @@ const MODULES = {
       const res = await checkHealth(async () => ({ rows: [1] }));
       assert.equal(typeof res.body.mockLlm, 'boolean', 'checkHealth 响应体需包含 mockLlm 状态');
     },
+    4: async () => {
+      const { createAppServer } = await importFresh('server/index.mjs');
+      assert.equal(typeof createAppServer, 'function', 'server/index.mjs 必须导出 createAppServer()');
+      const srv = createAppServer();
+      await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+      const { port } = srv.address();
+      const base = `http://127.0.0.1:${port}`;
+      try {
+        const health = await fetch(`${base}/api/health`);
+        assert.equal(health.status, 200, 'GET /api/health 必须返回 200');
+        const unauth = await fetch(`${base}/api/kb`);
+        assert.equal(unauth.status, 401, '缺少 X-User-Id 请求 /api/kb 必须返回 401');
+        const created = await fetch(`${base}/api/kb`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-user-id': 'u-boot' },
+          body: JSON.stringify({ name: 'Bootstrap KB' }),
+        });
+        assert.equal(created.status, 201, 'POST /api/kb 应返回 201');
+        const list = await fetch(`${base}/api/kb`, { headers: { 'x-user-id': 'u-boot' } });
+        assert.equal(list.status, 200);
+        const listJson = await list.json();
+        assert.ok(Array.isArray(listJson.items) && listJson.items.length === 1, 'GET /api/kb 应返回当前租户已创建的知识库');
+        const otherList = await fetch(`${base}/api/kb`, { headers: { 'x-user-id': 'u-other' } });
+        const otherJson = await otherList.json();
+        assert.equal(otherJson.items.length, 0, '其他租户不应看到 u-boot 的知识库');
+      } finally {
+        await new Promise((resolve) => srv.close(resolve));
+      }
+    },
+  },
+
+  'fe-bootstrap': {
+    1: async () => {
+      const html = readText('web/index.html');
+      for (const id of ['kb-sidebar', 'chat-stage', 'citation-drawer', 'chat-form']) {
+        assert.ok(html.includes(id), `web/index.html 缺少语义化工作台容器：#${id}`);
+      }
+      assert.match(html, /type="module"\s+src="\/app\.mjs"/, 'web/index.html 需以 ES Module 方式加载 /app.mjs');
+      assert.match(html, /aria-label=/, 'web/index.html 需包含无障碍 aria-label 标注');
+      assert.ok(!/<script(?![^>]*\bsrc=)/i.test(html), 'web/index.html 禁止内联 <script>（保持 CSP 安全）');
+      assert.ok(!/\sonclick=/i.test(html), 'web/index.html 禁止内联 onclick 事件');
+    },
+    2: async () => {
+      const css = readText('web/styles.css');
+      assert.match(css, /grid-template-columns/, 'web/styles.css 需定义桌面端三栏 Grid 布局');
+      assert.match(css, /min-height:\s*0/, 'web/styles.css 需设置 min-height: 0 防止底部输入框被裁切');
+      assert.match(css, /@media\s*\(/, 'web/styles.css 需包含移动端响应式断点');
+    },
+    3: async () => {
+      const { createApiClient } = await importFresh('web/lib/api.mjs');
+      assert.equal(typeof createApiClient, 'function', 'web/lib/api.mjs 必须导出 createApiClient');
+      const seen = [];
+      const client = createApiClient({
+        baseUrl: 'http://mock.local',
+        getUserId: () => 'tenant-42',
+        fetchImpl: async (url, opts) => {
+          seen.push({ url, opts });
+          if (url.endsWith('/chat')) {
+            return { ok: true, status: 200, body: new ReadableStream({ start(c) { c.close(); } }) };
+          }
+          return { ok: true, status: 200, json: async () => ({ ok: true, items: [] }) };
+        },
+      });
+      await client.listKbs();
+      await client.uploadDocument('kb_1', { name: 'a.md', content: 'hi' });
+      await client.getDocument('kb_1', 'doc_1');
+      const ac = new AbortController();
+      await client.openChatStream('kb_1', 'RRF?', ac.signal);
+      assert.equal(seen.length, 4);
+      assert.ok(seen.every((r) => r.opts.headers['X-User-Id'] === 'tenant-42'), '每个请求都必须透传 X-User-Id 租户请求头');
+      assert.equal(seen[3].opts.signal, ac.signal, 'openChatStream 必须将 AbortSignal 传给 fetch');
+    },
   },
 
   'rag-ingest-api': {
@@ -323,6 +395,58 @@ const MODULES = {
       assert.equal(res.after, ' World');
       const clamped = splitHighlight('abc', -5, 999);
       assert.equal(clamped.match, 'abc', '越界坐标应安全钳位不崩溃');
+    },
+    4: async () => {
+      const appSrc = readText('web/app.mjs');
+      const codeOnly = appSrc.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+      assert.ok(!/\.\s*innerHTML\b|\bdangerouslySetInnerHTML\b/.test(codeOnly), 'web/app.mjs 严禁使用 innerHTML / dangerouslySetInnerHTML');
+      const { mountWorkbench } = await importFresh('web/app.mjs');
+      assert.equal(typeof mountWorkbench, 'function', 'web/app.mjs 必须导出 mountWorkbench');
+
+      const { createAppServer } = await importFresh('server/index.mjs');
+      const srv = createAppServer();
+      await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+      const { port } = srv.address();
+      const base = `http://127.0.0.1:${port}`;
+      try {
+        const home = await fetch(`${base}/`);
+        assert.equal(home.status, 200, 'GET / 必须返回前端工作台 HTML（不能 404）');
+        assert.match(await home.text(), /id="chat-form"/);
+        const appJs = await fetch(`${base}/app.mjs`);
+        assert.equal(appJs.status, 200, 'GET /app.mjs 必须返回可执行前端脚本');
+
+        const kbRes = await fetch(`${base}/api/kb`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-user-id': 'u-e2e' },
+          body: JSON.stringify({ name: 'Fullstack KB' }),
+        });
+        const kb = await kbRes.json();
+        const upRes = await fetch(`${base}/api/kb/${kb.id}/documents`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-user-id': 'u-e2e' },
+          body: JSON.stringify({ name: 'guide.md', content: 'RRF 混合检索通过 1/(60+rank) 融合 pgvector 与全文检索。' }),
+        });
+        const up = await upRes.json();
+        assert.equal(upRes.status, 201);
+        const docRes = await fetch(`${base}/api/kb/${kb.id}/documents/${up.docId}`, { headers: { 'x-user-id': 'u-e2e' } });
+        assert.equal(docRes.status, 200, 'GET /api/kb/:id/documents/:docId 必须返回原文供引用高亮');
+        const docJson = await docRes.json();
+        assert.match(docJson.content, /pgvector/);
+
+        const chatRes = await fetch(`${base}/api/kb/${kb.id}/chat`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-user-id': 'u-e2e' },
+          body: JSON.stringify({ query: 'RRF 混合检索怎么融合 pgvector？' }),
+        });
+        assert.equal(chatRes.status, 200);
+        assert.match(String(chatRes.headers.get('content-type')), /text\/event-stream/);
+        const sseText = await chatRes.text();
+        assert.match(sseText, /event: citations/);
+        assert.match(sseText, /event: delta/);
+        assert.match(sseText, /event: done/);
+      } finally {
+        await new Promise((resolve) => srv.close(resolve));
+      }
     },
   },
 

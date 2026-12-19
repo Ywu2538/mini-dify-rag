@@ -65,6 +65,15 @@ jobs:
         with: { node-version: '22' }
       - run: node checks/verify.mjs dev-bootstrap
 
+  check-03b-fe-bootstrap-react:
+    needs: verify-integrity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node checks/verify.mjs fe-bootstrap
+
   check-04a-ingest-ts:
     needs: verify-integrity
     runs-on: ubuntu-latest

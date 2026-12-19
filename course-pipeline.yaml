@@ -30,7 +30,7 @@ stacks:
 stages:
   - { id: planning, title: "1. 需求拆解" }
   - { id: design, title: "2. 前后端设计" }
-  - { id: infra, title: "3. 基建脚手架" }
+  - { id: infra, title: "3. 前后端搭建" }
   - { id: dev, title: "4. 核心研发" }
   - { id: verify, title: "5. 联调与评测" }
   - { id: release, title: "6. 容器发布" }
@@ -41,9 +41,10 @@ nodes:
   - { id: backend-design, stage: design, needs: [product-spec], ciJob: check-02b-be-design }
   - { id: database-design, stage: design, needs: [product-spec], ciJob: check-02c-db-design }
   - { id: dev-bootstrap, stage: infra, needs: [backend-design, database-design], ciJob: check-03-bootstrap }
+  - { id: fe-bootstrap, stage: infra, needs: [frontend-design], ciJob: check-03b-fe-bootstrap-react }
   - { id: rag-ingest-api, stage: dev, needs: [dev-bootstrap], ciJob: check-04a-ingest-ts }
   - { id: hybrid-search-sse-api, stage: dev, needs: [dev-bootstrap], ciJob: check-04b-search-sse-ts }
-  - { id: frontend-chat-app, stage: dev, needs: [frontend-design, dev-bootstrap], ciJob: check-04c-frontend-react }
+  - { id: frontend-chat-app, stage: dev, needs: [fe-bootstrap, dev-bootstrap], ciJob: check-04c-frontend-react }
   - { id: e2e-security, stage: verify, needs: [rag-ingest-api, hybrid-search-sse-api, frontend-chat-app], ciJob: check-05a-e2e-sec }
   - { id: rag-evaluation, stage: verify, needs: [rag-ingest-api, hybrid-search-sse-api], ciJob: check-05b-rag-eval }
   - { id: docker-cicd-release, stage: release, needs: [e2e-security, rag-evaluation], ciJob: check-06-release }
