@@ -8,7 +8,7 @@
    - 每次只协助学员完成其明确指定的**当前模块与当前 Step**（例如 `database-design step 1`）。
    - 未经明确要求，禁止一次性写完整个模块、后续模块或其他无关文件。
 2. **严禁篡改验收脚本与工作流**
-   - 绝对禁止修改 `checks/` 目录、`.github/workflows/course-check.yml` 或 `course-pipeline.yaml` 来“凑绿灯”。
+   - 绝对禁止修改 `checks/` 目录、`.github/workflows/course-check.yml`、`.workflow/course-check.yml` 或 `course-pipeline.yaml` 来“凑绿灯”。
    - CI 会校验 `checks/verify.mjs` 的 SHA-256 指纹，任何修改都会触发安全拦截。
 3. **严守企业级安全与工程红线**
    - **多租户隔离**：所有知识库读写与检索必须按服务端认证上下文的 `userId` + `kbId` 过滤，绝不信任前端传入的 `userId`。
