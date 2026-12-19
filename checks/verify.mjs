@@ -2,9 +2,9 @@
 /**
  * SuperUnknown Course Pipeline — Black-Box Step & Module Verifier
  * Usage:
- *   node checks/verify.mjs <module-id>            # Verify all 3 steps of a module
- *   node checks/verify.mjs <module-id> --step=1   # Verify a single progressive step (1|2|3)
- *   node checks/verify.mjs --all                  # Verify all 11 modules end-to-end
+ *   node checks/verify.mjs <module-id>            # Verify all steps of a module
+ *   node checks/verify.mjs <module-id> --step=1   # Verify a single progressive step (1..4)
+ *   node checks/verify.mjs --all                  # Verify all 12 modules end-to-end
  *   node checks/verify.mjs --check-integrity      # Verify checks/verify.mjs & .su-verify integrity
  */
 import assert from 'node:assert/strict';
@@ -26,6 +26,22 @@ async function importFresh(rel) {
   const full = path.join(ROOT, rel);
   assert.ok(fs.existsSync(full), `缺少必需代码文件：${rel}`);
   return import(`${pathToFileURL(full).href}?t=${Date.now()}-${Math.random()}`);
+}
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = 5000) {
+  try {
+    return await fetch(url, { ...options, signal: AbortSignal.timeout(timeoutMs) });
+  } catch (err) {
+    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+      throw new Error(`HTTP 请求超时（>${timeoutMs}ms）：${url} —— 请检查 server/index.mjs 对应路由是否忘记调用 res.end()`);
+    }
+    throw err;
+  }
+}
+
+async function closeServer(srv) {
+  srv.closeAllConnections?.();
+  await new Promise((resolve) => srv.close(resolve));
 }
 
 const MODULES = {
@@ -170,25 +186,25 @@ const MODULES = {
       const { port } = srv.address();
       const base = `http://127.0.0.1:${port}`;
       try {
-        const health = await fetch(`${base}/api/health`);
+        const health = await fetchWithTimeout(`${base}/api/health`);
         assert.equal(health.status, 200, 'GET /api/health 必须返回 200');
-        const unauth = await fetch(`${base}/api/kb`);
+        const unauth = await fetchWithTimeout(`${base}/api/kb`);
         assert.equal(unauth.status, 401, '缺少 X-User-Id 请求 /api/kb 必须返回 401');
-        const created = await fetch(`${base}/api/kb`, {
+        const created = await fetchWithTimeout(`${base}/api/kb`, {
           method: 'POST',
           headers: { 'content-type': 'application/json', 'x-user-id': 'u-boot' },
           body: JSON.stringify({ name: 'Bootstrap KB' }),
         });
         assert.equal(created.status, 201, 'POST /api/kb 应返回 201');
-        const list = await fetch(`${base}/api/kb`, { headers: { 'x-user-id': 'u-boot' } });
+        const list = await fetchWithTimeout(`${base}/api/kb`, { headers: { 'x-user-id': 'u-boot' } });
         assert.equal(list.status, 200);
         const listJson = await list.json();
         assert.ok(Array.isArray(listJson.items) && listJson.items.length === 1, 'GET /api/kb 应返回当前租户已创建的知识库');
-        const otherList = await fetch(`${base}/api/kb`, { headers: { 'x-user-id': 'u-other' } });
+        const otherList = await fetchWithTimeout(`${base}/api/kb`, { headers: { 'x-user-id': 'u-other' } });
         const otherJson = await otherList.json();
         assert.equal(otherJson.items.length, 0, '其他租户不应看到 u-boot 的知识库');
       } finally {
-        await new Promise((resolve) => srv.close(resolve));
+        await closeServer(srv);
       }
     },
   },
@@ -199,7 +215,7 @@ const MODULES = {
       for (const id of ['kb-sidebar', 'chat-stage', 'citation-drawer', 'chat-form']) {
         assert.ok(html.includes(id), `web/index.html 缺少语义化工作台容器：#${id}`);
       }
-      assert.match(html, /type="module"\s+src="\/app\.mjs"/, 'web/index.html 需以 ES Module 方式加载 /app.mjs');
+      assert.match(html, /<script\b(?=[^>]*\btype=["']module["'])(?=[^>]*\bsrc=["']\/app\.mjs["'])[^>]*>/i, 'web/index.html 需以 ES Module 方式加载 /app.mjs');
       assert.match(html, /aria-label=/, 'web/index.html 需包含无障碍 aria-label 标注');
       assert.ok(!/<script(?![^>]*\bsrc=)/i.test(html), 'web/index.html 禁止内联 <script>（保持 CSP 安全）');
       assert.ok(!/\sonclick=/i.test(html), 'web/index.html 禁止内联 onclick 事件');
@@ -409,31 +425,31 @@ const MODULES = {
       const { port } = srv.address();
       const base = `http://127.0.0.1:${port}`;
       try {
-        const home = await fetch(`${base}/`);
+        const home = await fetchWithTimeout(`${base}/`);
         assert.equal(home.status, 200, 'GET / 必须返回前端工作台 HTML（不能 404）');
         assert.match(await home.text(), /id="chat-form"/);
-        const appJs = await fetch(`${base}/app.mjs`);
+        const appJs = await fetchWithTimeout(`${base}/app.mjs`);
         assert.equal(appJs.status, 200, 'GET /app.mjs 必须返回可执行前端脚本');
 
-        const kbRes = await fetch(`${base}/api/kb`, {
+        const kbRes = await fetchWithTimeout(`${base}/api/kb`, {
           method: 'POST',
           headers: { 'content-type': 'application/json', 'x-user-id': 'u-e2e' },
           body: JSON.stringify({ name: 'Fullstack KB' }),
         });
         const kb = await kbRes.json();
-        const upRes = await fetch(`${base}/api/kb/${kb.id}/documents`, {
+        const upRes = await fetchWithTimeout(`${base}/api/kb/${kb.id}/documents`, {
           method: 'POST',
           headers: { 'content-type': 'application/json', 'x-user-id': 'u-e2e' },
           body: JSON.stringify({ name: 'guide.md', content: 'RRF 混合检索通过 1/(60+rank) 融合 pgvector 与全文检索。' }),
         });
         const up = await upRes.json();
         assert.equal(upRes.status, 201);
-        const docRes = await fetch(`${base}/api/kb/${kb.id}/documents/${up.docId}`, { headers: { 'x-user-id': 'u-e2e' } });
+        const docRes = await fetchWithTimeout(`${base}/api/kb/${kb.id}/documents/${up.docId}`, { headers: { 'x-user-id': 'u-e2e' } });
         assert.equal(docRes.status, 200, 'GET /api/kb/:id/documents/:docId 必须返回原文供引用高亮');
         const docJson = await docRes.json();
         assert.match(docJson.content, /pgvector/);
 
-        const chatRes = await fetch(`${base}/api/kb/${kb.id}/chat`, {
+        const chatRes = await fetchWithTimeout(`${base}/api/kb/${kb.id}/chat`, {
           method: 'POST',
           headers: { 'content-type': 'application/json', 'x-user-id': 'u-e2e' },
           body: JSON.stringify({ query: 'RRF 混合检索怎么融合 pgvector？' }),
@@ -445,7 +461,7 @@ const MODULES = {
         assert.match(sseText, /event: delta/);
         assert.match(sseText, /event: done/);
       } finally {
-        await new Promise((resolve) => srv.close(resolve));
+        await closeServer(srv);
       }
     },
   },
@@ -453,12 +469,14 @@ const MODULES = {
   'e2e-security': {
     1: async () => {
       const src = readText('tests/e2e-security.test.mjs');
+      assert.match(src, /Step 1/i, 'tests/e2e-security.test.mjs 需包含名称以 "Step 1" 开头的跨租户测试用例');
       assert.match(src, /403|404/, '需包含跨租户 403/404 断言');
       assert.match(src, /user-b/i, '需构造双租户越权访问用例');
       execFileSync(process.execPath, ['--test', '--test-name-pattern=Step 1', path.join(ROOT, 'tests/e2e-security.test.mjs')], { stdio: 'pipe' });
     },
     2: async () => {
       const src = readText('tests/e2e-security.test.mjs');
+      assert.match(src, /Step 2/i, 'tests/e2e-security.test.mjs 需包含名称以 "Step 2" 开头的边界拒绝测试用例');
       assert.match(src, /MAX_DOC_BYTES|10\s*\*\s*1024/, '需在内存构造 >10MB 超限样本');
       assert.match(src, /\.exe/i, '需验证非法后缀拒绝');
       execFileSync(process.execPath, ['--test', '--test-name-pattern=Step 2', path.join(ROOT, 'tests/e2e-security.test.mjs')], { stdio: 'pipe' });
@@ -504,8 +522,8 @@ const MODULES = {
     },
     2: async () => {
       const ci = readText('.github/workflows/ci.yml');
-      assert.match(ci, /push:/, 'ci.yml 需配置 push 触发');
-      assert.match(ci, /pull_request:/, 'ci.yml 需配置 pull_request 触发');
+      assert.match(ci, /(^|\n)\s*on:\s*\[[^\]]*\bpush\b|(^|\n)\s+push\s*:|-\s*push\b/, 'ci.yml 需配置 push 触发');
+      assert.match(ci, /(^|\n)\s*on:\s*\[[^\]]*\bpull_request\b|(^|\n)\s+pull_request\s*:|-\s*pull_request\b/, 'ci.yml 需配置 pull_request 触发');
       assert.match(ci, /e2e-security\.test\.mjs/, 'ci.yml 需执行越权安全测试');
       assert.match(ci, /run-eval\.mjs/, 'ci.yml 需执行 RAG 召回率门禁');
       assert.match(ci, /docker\s+build/, 'ci.yml 需验证 docker build');
