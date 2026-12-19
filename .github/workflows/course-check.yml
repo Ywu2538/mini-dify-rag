@@ -83,6 +83,17 @@ jobs:
         with: { node-version: '22' }
       - run: node checks/verify.mjs rag-ingest-api
 
+  check-04a-ingest-java:
+    needs: verify-integrity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - uses: actions/setup-java@v4
+        with: { distribution: 'temurin', java-version: '21' }
+      - run: node checks/verify.mjs rag-ingest-api --stack=java
+
   check-04b-search-sse-ts:
     needs: verify-integrity
     runs-on: ubuntu-latest
@@ -91,6 +102,18 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: '22' }
       - run: node checks/verify.mjs hybrid-search-sse-api
+
+  check-04b-search-sse-java:
+    needs: verify-integrity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - uses: actions/setup-java@v4
+        with: { distribution: 'temurin', java-version: '21', cache: 'maven' }
+      - run: node checks/verify.mjs hybrid-search-sse-api --stack=java
+      - run: mvn -B -f stacks/java/pom.xml test
 
   check-04c-frontend-react:
     needs: verify-integrity

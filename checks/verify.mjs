@@ -2,15 +2,17 @@
 /**
  * SuperUnknown Course Pipeline — Black-Box Step & Module Verifier
  * Usage:
- *   node checks/verify.mjs <module-id>            # Verify all steps of a module
- *   node checks/verify.mjs <module-id> --step=1   # Verify a single progressive step (1..4)
- *   node checks/verify.mjs --all                  # Verify all 12 modules end-to-end
- *   node checks/verify.mjs --check-integrity      # Verify checks/verify.mjs & .su-verify integrity
+ *   node checks/verify.mjs <module-id>                       # Verify all steps of a module
+ *   node checks/verify.mjs <module-id> --step=1              # Verify a single progressive step (1..4)
+ *   node checks/verify.mjs <module-id> --stack=java --step=1 # Verify Java 21 + Spring Boot 3 stack
+ *   node checks/verify.mjs --all [--all-stacks]              # Verify all 12 modules (optionally + Java stack)
+ *   node checks/verify.mjs --check-integrity                 # Verify checks/verify.mjs, JavaBlackBoxGrader & .su-verify
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -43,6 +45,79 @@ async function closeServer(srv) {
   srv.closeAllConnections?.();
   await new Promise((resolve) => srv.close(resolve));
 }
+
+function resolveJavaTool(tool) {
+  if (process.env.JAVA_HOME) {
+    const candidate = path.join(process.env.JAVA_HOME, 'bin', tool);
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return tool;
+}
+
+let compiledJavaDir = null;
+function ensureJavaGraderCompiled() {
+  if (compiledJavaDir) return compiledJavaDir;
+  const javaBase = path.join(ROOT, 'stacks/java/src/main/java/com/superunknown/minidify');
+  const sources = [
+    path.join(javaBase, 'rag/Chunker.java'),
+    path.join(javaBase, 'rag/RrfFusion.java'),
+    path.join(javaBase, 'store/InMemoryRagStore.java'),
+    path.join(javaBase, 'service/DocumentService.java'),
+    path.join(javaBase, 'service/ChatService.java'),
+    path.join(ROOT, 'checks/java/JavaBlackBoxGrader.java'),
+  ];
+  for (const file of sources) {
+    assert.ok(fs.existsSync(file), `缺少 Java 栈必需文件：${path.relative(ROOT, file)}`);
+  }
+  const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), 'su-java-grader-'));
+  const javac = resolveJavaTool('javac');
+  try {
+    execFileSync(javac, ['--release', '21', '-encoding', 'UTF-8', '-d', tmpOut, ...sources], {
+      stdio: 'pipe',
+      encoding: 'utf8',
+    });
+  } catch (err) {
+    fs.rmSync(tmpOut, { recursive: true, force: true });
+    if (err?.code === 'ENOENT') {
+      throw new Error('未检测到 JDK 21 (javac)，请先在「0. 环境准备」勾选并安装 Java JDK 21');
+    }
+    const detail = (err?.stderr || err?.stdout || err?.message || '').toString().trim();
+    throw new Error(`Java 代码编译失败：\n${detail}`);
+  }
+  compiledJavaDir = tmpOut;
+  process.on('exit', () => {
+    try { fs.rmSync(tmpOut, { recursive: true, force: true }); } catch { /* ignore */ }
+  });
+  return tmpOut;
+}
+
+function runJavaStep(moduleId, stepNum) {
+  const outDir = ensureJavaGraderCompiled();
+  const javaBin = resolveJavaTool('java');
+  try {
+    execFileSync(javaBin, ['-cp', outDir, 'JavaBlackBoxGrader', moduleId, String(stepNum)], {
+      stdio: 'pipe',
+      encoding: 'utf8',
+      timeout: 15000,
+    });
+  } catch (err) {
+    const detail = (err?.stderr || err?.stdout || err?.message || '').toString().trim();
+    throw new Error(detail || `Java 黑盒验收未通过 (${moduleId} --step=${stepNum})`);
+  }
+}
+
+const JAVA_MODULES = {
+  'rag-ingest-api': {
+    1: async () => runJavaStep('rag-ingest-api', 1),
+    2: async () => runJavaStep('rag-ingest-api', 2),
+    3: async () => runJavaStep('rag-ingest-api', 3),
+  },
+  'hybrid-search-sse-api': {
+    1: async () => runJavaStep('hybrid-search-sse-api', 1),
+    2: async () => runJavaStep('hybrid-search-sse-api', 2),
+    3: async () => runJavaStep('hybrid-search-sse-api', 3),
+  },
+};
 
 const MODULES = {
   'product-spec': {
@@ -545,22 +620,31 @@ function checkIntegrity() {
   const actualHash = createHash('sha256').update(fs.readFileSync(path.join(ROOT, 'checks/verify.mjs'))).digest('hex');
   assert.equal(actualHash, manifest.verifySha256, '检测到 checks/verify.mjs 被修改！请恢复官方验收脚本');
 
+  const javaGraderPath = path.join(ROOT, 'checks/java/JavaBlackBoxGrader.java');
+  if (manifest.javaGraderSha256) {
+    assert.ok(fs.existsSync(javaGraderPath), '缺少 Java 黑盒验收脚本 checks/java/JavaBlackBoxGrader.java');
+    const actualJavaHash = createHash('sha256').update(fs.readFileSync(javaGraderPath)).digest('hex');
+    assert.equal(actualJavaHash, manifest.javaGraderSha256, '检测到 checks/java/JavaBlackBoxGrader.java 被修改！请恢复官方验收脚本');
+  }
+
   const verifyFile = path.join(ROOT, '.su-verify');
   if (fs.existsSync(verifyFile)) {
     const token = fs.readFileSync(verifyFile, 'utf8').trim();
     assert.match(token, /^SU-[2-9A-HJ-NP-Z]{6}$/, `.su-verify 格式非法（收到 "${token}"），期望 SU-XXXXXX`);
-    console.log(`✔ [PASS] checks/verify.mjs 指纹完整，.su-verify 归属校验码格式有效 (${token})`);
+    console.log(`✔ [PASS] checks/ 防篡改指纹完整，.su-verify 归属校验码格式有效 (${token})`);
   } else {
-    console.log('✔ [PASS] checks/verify.mjs 指纹完整（本地尚未写入 .su-verify）');
+    console.log('✔ [PASS] checks/ 防篡改指纹完整（本地尚未写入 .su-verify）');
   }
 }
 
-async function runModule(moduleId, stepArg) {
-  const mod = MODULES[moduleId];
+async function runModule(moduleId, stepArg, stackArg = 'ts') {
+  const useJava = stackArg === 'java' && Boolean(JAVA_MODULES[moduleId]);
+  const mod = useJava ? JAVA_MODULES[moduleId] : MODULES[moduleId];
   if (!mod) {
     console.error(`未知模块 ID: "${moduleId}"。支持：${Object.keys(MODULES).join(', ')}`);
     process.exit(1);
   }
+  const suffix = useJava ? ' [--stack=java]' : '';
   const stepsToRun = stepArg ? [Number(stepArg)] : Object.keys(mod).map(Number).sort((a, b) => a - b);
   for (const s of stepsToRun) {
     if (!mod[s]) {
@@ -569,9 +653,9 @@ async function runModule(moduleId, stepArg) {
     }
     try {
       await mod[s]();
-      console.log(`✔ [PASS] ${moduleId} --step=${s}`);
+      console.log(`✔ [PASS] ${moduleId}${suffix} --step=${s}`);
     } catch (err) {
-      console.error(`✘ [FAIL] ${moduleId} --step=${s}: ${err instanceof Error ? err.message : String(err)}`);
+      console.error(`✘ [FAIL] ${moduleId}${suffix} --step=${s}: ${err instanceof Error ? err.message : String(err)}`);
       process.exit(1);
     }
   }
@@ -583,11 +667,19 @@ async function main() {
     checkIntegrity();
     return;
   }
+  const stackFlag = (args.find((a) => a.startsWith('--stack='))?.split('=')[1] ?? 'ts').toLowerCase();
   if (args.includes('--all')) {
     let totalSteps = 0;
     for (const id of Object.keys(MODULES)) {
-      await runModule(id, null);
-      totalSteps += Object.keys(MODULES[id]).length;
+      await runModule(id, null, stackFlag);
+      const active = (stackFlag === 'java' && JAVA_MODULES[id]) ? JAVA_MODULES[id] : MODULES[id];
+      totalSteps += Object.keys(active).length;
+    }
+    if (args.includes('--all-stacks')) {
+      for (const id of Object.keys(JAVA_MODULES)) {
+        await runModule(id, null, 'java');
+        totalSteps += Object.keys(JAVA_MODULES[id]).length;
+      }
     }
     console.log(`\n🎉 ALL ${Object.keys(MODULES).length} MODULES (${totalSteps} STEPS) PASSED!`);
     return;
@@ -595,10 +687,10 @@ async function main() {
   const moduleId = args.find((a) => !a.startsWith('--'));
   const stepFlag = args.find((a) => a.startsWith('--step='))?.split('=')[1] ?? null;
   if (!moduleId) {
-    console.error('用法：node checks/verify.mjs <module-id> [--step=1|2|3] | --all | --check-integrity');
+    console.error('用法：node checks/verify.mjs <module-id> [--step=1..4] [--stack=ts|java] | --all [--all-stacks] | --check-integrity');
     process.exit(1);
   }
-  await runModule(moduleId, stepFlag);
+  await runModule(moduleId, stepFlag, stackFlag);
 }
 
 main().catch((err) => {

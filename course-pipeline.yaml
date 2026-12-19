@@ -23,7 +23,7 @@ course:
 stacks:
   backend:
     - { id: typescript, status: ready, branchPrefix: be-ts }
-    - { id: java, status: planned, branchPrefix: be-java }
+    - { id: java, status: ready, branchPrefix: be-java }
     - { id: python, status: planned, branchPrefix: be-py }
     - { id: go, status: planned, branchPrefix: be-go }
   frontend:
