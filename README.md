@@ -3,12 +3,13 @@
 > 本仓库采用**极速 2 分支模板模型**（与 `SuperUnknown` / `SuperUnknownCourses` / `FoundMyJob` 完全解耦）：
 > - **`main`（默认分支）**：干净的全项目起点骨架，点右上角 **Use this template**（无需勾选 `Include all branches`）**1～2 秒即可生成你的个人仓库，且 GitHub Actions 默认自动开启**。
 > - **`solution`（参考答案分支）**：仅留在官方仓用于 CI 自证（12/12 绿灯）与复盘对照 Diff，不随模板复制到学员仓库。
-> - GitHub 主仓：`https://github.com/Ywu2538/mini-dify-rag`
-> - Gitee 镜像（预留）：`https://gitee.com/superunknown-projects/mini-dify-rag`
+> - GitHub 主仓：`https://github.com/Ywu2538/mini-dify-rag`（内置 `.github/workflows/course-check.yml`）
+> - Gitee 国内镜像：`https://gitee.com/superunknown-projects/mini-dify-rag`（内置 Gitee Go `.workflow/course-check.yml`，国内直连免翻墙）
 
-## 快速开始（单仓库一路攒满 11/11 绿灯）
+## 快速开始（单仓库一路攒满 12/12 绿灯）
 
-1. 点击 **Use this template → Create a new repository**（直接创建，无需勾选 `Include all branches`）。
+1. **GitHub 路线**：点击 **Use this template → Create a new repository**（直接创建，无需勾选 `Include all branches`）；  
+   **Gitee 国内路线**：点击右上角 **Fork** 到个人空间，并在仓库「流水线 / Gitee Go」开启 `.workflow/course-check.yml`。
 2. 克隆你的个人仓库并切出第 1 个模块的功能分支：
    ```bash
    git clone https://github.com/<你的用户名>/mini-dify-rag.git && cd mini-dify-rag
@@ -23,7 +24,7 @@
    ```bash
    node checks/verify.mjs <module-id> --step=1
    ```
-5. 跑通整模块并推送触发 GitHub Actions 免费自动判题：
+5. 跑通整模块并推送触发 GitHub Actions / Gitee Go 自动判题：
    ```bash
    node checks/verify.mjs <module-id>
    git push -u origin HEAD

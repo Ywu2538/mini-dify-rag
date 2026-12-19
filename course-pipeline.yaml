@@ -5,6 +5,9 @@ course:
   repo: https://github.com/Ywu2538/mini-dify-rag
   mirrors:
     gitee: https://gitee.com/superunknown-projects/mini-dify-rag
+  ciWorkflows:
+    github: .github/workflows/course-check.yml
+    gitee: .workflow/course-check.yml
   templateModel: two-branch # main = clean starter, solution = complete verified reference
   reviewGateMode: strict
   estimatedHours: 24

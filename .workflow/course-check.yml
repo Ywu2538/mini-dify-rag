@@ -1,0 +1,118 @@
+version: '1.0'
+name: course-check
+displayName: SuperUnknown Course Pipeline Auto-Grader
+triggers:
+  trigger: auto
+  push:
+    branches:
+      include:
+        - main
+        - master
+        - feat/*
+        - be-*/*
+        - fe-*/*
+stages:
+  - name: stage-integrity
+    displayName: Verify .su-verify & Checks Integrity
+    strategy: fast
+    trigger: auto
+    steps:
+      - step: build@nodejs
+        name: verify-integrity
+        displayName: Verify .su-verify & Checks Integrity
+        nodeVersion: 22.14.0
+        commands:
+          - |
+            if [ -f .su-verify ]; then
+              grep -Eq '^SU-[2-9A-HJ-NP-Z]{6}$' .su-verify
+            fi
+          - node checks/verify.mjs --check-integrity
+
+  - name: stage-modules
+    displayName: Course Pipeline 12-Module Auto-Grader
+    strategy: naturally
+    trigger: auto
+    steps:
+      - step: build@nodejs
+        name: check-01-spec
+        displayName: check-01-spec
+        nodeVersion: 22.14.0
+        commands:
+          - node checks/verify.mjs product-spec
+
+      - step: build@nodejs
+        name: check-02a-fe-design
+        displayName: check-02a-fe-design
+        nodeVersion: 22.14.0
+        commands:
+          - node checks/verify.mjs frontend-design
+
+      - step: build@nodejs
+        name: check-02b-be-design
+        displayName: check-02b-be-design
+        nodeVersion: 22.14.0
+        commands:
+          - node checks/verify.mjs backend-design
+
+      - step: build@nodejs
+        name: check-02c-db-design
+        displayName: check-02c-db-design
+        nodeVersion: 22.14.0
+        commands:
+          - node checks/verify.mjs database-design
+
+      - step: build@nodejs
+        name: check-03-bootstrap
+        displayName: check-03-bootstrap
+        nodeVersion: 22.14.0
+        commands:
+          - node checks/verify.mjs dev-bootstrap
+
+      - step: build@nodejs
+        name: check-03b-fe-bootstrap-react
+        displayName: check-03b-fe-bootstrap-react
+        nodeVersion: 22.14.0
+        commands:
+          - node checks/verify.mjs fe-bootstrap
+
+      - step: build@nodejs
+        name: check-04a-ingest-ts
+        displayName: check-04a-ingest-ts
+        nodeVersion: 22.14.0
+        commands:
+          - node checks/verify.mjs rag-ingest-api
+
+      - step: build@nodejs
+        name: check-04b-search-sse-ts
+        displayName: check-04b-search-sse-ts
+        nodeVersion: 22.14.0
+        commands:
+          - node checks/verify.mjs hybrid-search-sse-api
+
+      - step: build@nodejs
+        name: check-04c-frontend-react
+        displayName: check-04c-frontend-react
+        nodeVersion: 22.14.0
+        commands:
+          - node checks/verify.mjs frontend-chat-app
+
+      - step: build@nodejs
+        name: check-05a-e2e-sec
+        displayName: check-05a-e2e-sec
+        nodeVersion: 22.14.0
+        commands:
+          - node checks/verify.mjs e2e-security
+
+      - step: build@nodejs
+        name: check-05b-rag-eval
+        displayName: check-05b-rag-eval
+        nodeVersion: 22.14.0
+        commands:
+          - node checks/verify.mjs rag-evaluation
+
+      - step: build@nodejs
+        name: check-06-release
+        displayName: check-06-release
+        nodeVersion: 22.14.0
+        commands:
+          - node checks/verify.mjs docker-cicd-release
