@@ -29,8 +29,10 @@ export async function ingestDocument({ userId, kbId, name, content, store, onIns
       userId,
       kbId,
       name,
+      content: raw,
       contentSha256,
       chunkCount: chunks.length,
+      createdAt: new Date().toISOString(),
     });
     for (const chunk of chunks) {
       const record = {

@@ -71,6 +71,7 @@ export function retrieveForTenant({ userId, kbId, query, store, topK = 5 }) {
     return {
       num: idx + 1,
       id: m.id,
+      docId: c.docId,
       doc: c.docName,
       charStart: c.charStart,
       charEnd: c.charEnd,

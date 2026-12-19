@@ -23,12 +23,25 @@ export function createMemoryStore() {
       state.knowledgeBases.set(kbId, record);
       return record;
     },
+    listKbs(userId) {
+      return [...state.knowledgeBases.values()]
+        .filter((kb) => kb.userId === userId)
+        .map((kb) => ({
+          ...kb,
+          docCount: [...state.documents.values()].filter((d) => d.userId === userId && d.kbId === kb.id).length,
+        }));
+    },
     getKb(kbId) {
       return state.knowledgeBases.get(kbId) ?? null;
     },
     findDocByHash(userId, kbId, sha256) {
       const id = state.dedupIndex.get(`${userId}:${kbId}:${sha256}`);
       return id ? state.documents.get(id) ?? null : null;
+    },
+    getDoc(userId, kbId, docId) {
+      const doc = state.documents.get(docId);
+      if (!doc || doc.userId !== userId || doc.kbId !== kbId) return null;
+      return doc;
     },
     listDocs(userId, kbId) {
       return [...state.documents.values()].filter((d) => d.userId === userId && d.kbId === kbId);

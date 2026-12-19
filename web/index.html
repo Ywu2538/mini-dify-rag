@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Mini-Dify · 企业级 AI 知识库工作台</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div id="app-shell" class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="traffic-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          <strong>Mini-Dify</strong>
+          <span class="badge-pill">pgvector + RRF + SSE</span>
+        </div>
+        <div class="topbar-controls">
+          <label class="tenant-picker">
+            <span>当前租户</span>
+            <select id="tenant-select" aria-label="切换多租户身份">
+              <option value="user-a" selected>user-a（研发部）</option>
+              <option value="user-b">user-b（测试隔离账号）</option>
+            </select>
+          </label>
+          <span id="health-pill" class="health-pill" role="status">检测后端中…</span>
+        </div>
+      </header>
+
+      <div class="workbench">
+        <!-- Column 1: Knowledge Base & Document Sidebar -->
+        <aside id="kb-sidebar" class="sidebar" aria-label="知识库与文档管理">
+          <div class="sidebar-section">
+            <div class="section-head">
+              <h2>知识库</h2>
+              <span id="kb-count" class="count-pill">0</span>
+            </div>
+            <form id="kb-form" class="inline-form">
+              <input id="kb-name-input" type="text" placeholder="新建知识库名称…" maxlength="80" aria-label="新建知识库名称" required />
+              <button type="submit" class="btn-primary" aria-label="创建知识库">新建</button>
+            </form>
+            <ul id="kb-list" class="item-list" aria-label="知识库列表"></ul>
+          </div>
+
+          <div class="sidebar-section docs-section">
+            <div class="section-head">
+              <h2>已入库文档</h2>
+              <span id="doc-count" class="count-pill">0</span>
+            </div>
+            <div class="upload-actions">
+              <label class="btn-secondary file-label">
+                <span>上传 .md / .txt</span>
+                <input id="doc-file-input" type="file" accept=".md,.txt,text/markdown,text/plain" hidden />
+              </label>
+              <button id="load-sample-doc" type="button" class="btn-ghost" aria-label="导入示例技术文档">导入示例</button>
+            </div>
+            <p id="upload-status" class="status-hint" role="status"></p>
+            <ul id="doc-list" class="item-list" aria-label="知识库文档列表"></ul>
+          </div>
+        </aside>
+
+        <!-- Column 2: Main Streaming Chat Stage -->
+        <main id="chat-stage" class="chat-stage" aria-label="知识库流式问答">
+          <div class="chat-head">
+            <div>
+              <h1 id="active-kb-title">请选择或创建知识库</h1>
+              <p class="chat-sub">SSE 事件流严格按 citations → delta → done 下发，低分自动诚实拒答</p>
+            </div>
+            <span id="stream-state-badge" class="state-badge state-idle">idle</span>
+          </div>
+
+          <div id="chat-messages" class="chat-messages" aria-live="polite"></div>
+
+          <form id="chat-form" class="chat-composer">
+            <input id="chat-input" type="text" placeholder="输入问题（例如：RRF 混合检索怎么算？或：跨租户越权返回什么？）" aria-label="输入知识库提问" autocomplete="off" />
+            <button id="chat-stop-btn" type="button" class="btn-danger" aria-label="停止生成" hidden>停止生成</button>
+            <button id="chat-send-btn" type="submit" class="btn-primary" aria-label="发送提问">发送</button>
+          </form>
+        </main>
+
+        <!-- Column 3: XSS-Safe Original Citation Highlight Drawer -->
+        <aside id="citation-drawer" class="citation-drawer" aria-label="原文引用高亮抽屉">
+          <div class="drawer-head">
+            <div>
+              <h2 id="citation-doc-name">原文引用定位</h2>
+              <span id="citation-range" class="drawer-meta">点击回答中的 [1] 角标查看精确片段</span>
+            </div>
+            <button id="citation-close-btn" type="button" class="btn-ghost" aria-label="关闭引用抽屉" hidden>关闭</button>
+          </div>
+          <div id="citation-body" class="drawer-body">
+            <p class="drawer-placeholder">这里会通过纯文本切片（before / &lt;mark&gt;match&lt;/mark&gt; / after）精准高亮命中原文，零 innerHTML 彻底防 XSS。</p>
+          </div>
+        </aside>
+      </div>
+    </div>
+    <script type="module" src="/app.mjs"></script>
+  </body>
+</html>
