@@ -4,7 +4,7 @@
 > - **`main`（默认分支）**：干净的全项目起点骨架，点右上角 **Use this template**（无需勾选 `Include all branches`）**1～2 秒即可生成你的个人仓库，且 GitHub Actions 默认自动开启**。
 > - **`solution`（参考答案分支）**：仅留在官方仓用于 CI 自证（12/12 绿灯）与复盘对照 Diff，不随模板复制到学员仓库。
 > - GitHub 主仓：`https://github.com/Ywu2538/mini-dify-rag`（内置 `.github/workflows/course-check.yml`）
-> - Gitee 国内镜像：`https://gitee.com/superunknown-projects/mini-dify-rag`（内置 Gitee Go `.workflow/course-check.yml`，国内直连免翻墙）
+> - Gitee 国内镜像：`https://gitee.com/wuyize2/mini-dify-rag`（内置 Gitee Go `.workflow/course-check.yml`，国内直连免翻墙）
 
 ## 快速开始（单仓库一路攒满 12/12 绿灯）
 

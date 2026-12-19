@@ -4,7 +4,7 @@ course:
   title: 迷你版 Dify / RAGFlow：企业级 AI 知识库问答系统
   repo: https://github.com/Ywu2538/mini-dify-rag
   mirrors:
-    gitee: https://gitee.com/superunknown-projects/mini-dify-rag
+    gitee: https://gitee.com/wuyize2/mini-dify-rag
   ciWorkflows:
     github: .github/workflows/course-check.yml
     gitee: .workflow/course-check.yml
